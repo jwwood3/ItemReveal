@@ -1,0 +1,57 @@
+<!--
+  How every mod is built. Each mod repo has this same file, so when you change it, copy it to the others
+  (HKMods/mods.py warns if they differ).
+  Based on SFGrenade's template (https://github.com/SFGrenade).
+
+  Building a mod:
+  - copies its .dll and .pdb to the game's Mods/<mod> folder
+  - makes Output/<mod> next to its .csproj, with <mod>.dll, <mod>.zip (ready to upload) and SHA.txt
+
+  Set these in the .csproj if needed:
+  - IsMod: false for a library, test or tool, which then only gets the game's path from here
+  - ModReadMe: the ReadMe that goes in the zip, if it isn't ReadMe.md next to the .csproj
+  - ModFile items: more files that the mod needs next to its .dll
+-->
+<Project>
+  <PropertyGroup>
+    <!-- The Managed folder of your modded game. If yours is somewhere else, set the environment variable HollowKnightRefs to it. -->
+    <HollowKnightRefs Condition="'$(HollowKnightRefs)' == '' and '$(OS)' == 'Windows_NT'">C:/Program Files (x86)/Steam/steamapps/common/Hollow Knight/hollow_knight_Data/Managed</HollowKnightRefs>
+    <HollowKnightRefs Condition="'$(HollowKnightRefs)' == ''">$(HOME)/.local/share/Steam/steamapps/common/Hollow Knight/hollow_knight_Data/Managed</HollowKnightRefs>
+    <ModReadMe Condition="'$(ModReadMe)' == '' and Exists('$(MSBuildProjectDirectory)/ReadMe.md')">ReadMe.md</ModReadMe>
+  </PropertyGroup>
+
+  <Target Name="CheckGameAndMods" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(HollowKnightRefs)/Assembly-CSharp.dll')" Text="Can't find Hollow Knight in $(HollowKnightRefs). Set the environment variable HollowKnightRefs to the game's Managed folder." />
+    <ItemGroup>
+      <MissingMod Include="@(Reference->'%(HintPath)')" Condition="$([System.String]::Copy('%(Reference.HintPath)').Replace('\', '/').Contains('/Mods/')) and !Exists('%(Reference.HintPath)')" />
+    </ItemGroup>
+    <Error Condition="'@(MissingMod)' != ''" Text="$(MSBuildProjectName) needs mods that aren't installed or are turned off: @(MissingMod->'%(Filename)', ', ')" />
+  </Target>
+
+  <Target Name="CopyMod" AfterTargets="PostBuildEvent" Condition="'$(IsMod)' != 'false'">
+    <PropertyGroup>
+      <ModOutput>Output/$(TargetName)</ModOutput>
+    </PropertyGroup>
+    <ItemGroup>
+      <ModFile Include="$(TargetPath);$(TargetDir)$(TargetName).pdb" />
+    </ItemGroup>
+
+    <!-- Install it in the game -->
+    <Copy SourceFiles="@(ModFile)" DestinationFolder="$(HollowKnightRefs)/Mods/$(TargetName)" />
+
+    <!-- Package it -->
+    <RemoveDir Directories="Output" />
+    <Copy SourceFiles="@(ModFile);$(ModReadMe)" DestinationFolder="$(ModOutput)/zip" />
+    <ZipDirectory SourceDirectory="$(ModOutput)/zip" DestinationFile="$(ModOutput)/$(TargetName).zip" />
+    <RemoveDir Directories="$(ModOutput)/zip" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(ModOutput)" />
+
+    <GetFileHash Files="$(ModOutput)/$(TargetName).dll;$(ModOutput)/$(TargetName).zip" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="ModHash" />
+    </GetFileHash>
+    <WriteLinesToFile File="$(ModOutput)/SHA.txt" Lines="Version $(AssemblyVersion);@(ModHash->'SHA256 - %(Filename)%(Extension): %(FileHash)')" Overwrite="true" Encoding="UTF-8" />
+
+    <!-- Uncomment this to start the game after each build (needs Steam in your PATH) -->
+    <!-- <Exec Command="steam steam://rungameid/367520" /> -->
+  </Target>
+</Project>
